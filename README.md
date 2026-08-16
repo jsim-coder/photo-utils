@@ -1,6 +1,6 @@
 # Photo & Video Management Utilities
 
-A collection of command-line utilities for managing photo and video files, including duplicate detection and smart copying with recursive directory support.
+A collection of command-line utilities for managing photo and video files, including duplicate detection, smart copying with recursive directory support, and _duplicates directory cleanup.
 
 ## Project Structure
 
@@ -28,7 +28,7 @@ pip install -r requirements.txt
 
 ### 1. dedup.py - Duplicate Photo Finder
 
-Finds and moves duplicate photos/videos to a `_duplicates` directory within each scanned directory. Uses SHA-256 content hashing to identify true duplicates.
+Finds and moves duplicate photos/videos to a `_duplicates` directory within each scanned directory. Uses SHA-256 content hashing to identify true duplicates. Can also remove `_duplicates` directories and their contents.
 
 **Usage:**
 ```bash
@@ -41,16 +41,25 @@ python src/dedup.py /path/to/photos
 # Recursive directory tree
 python src/dedup.py -r /path/to/photos
 
+# Remove _duplicates at top level only
+python src/dedup.py -d /path/to/photos
+
+# Remove all _duplicates recursively
+python src/dedup.py -r -d /path/to/photos
+
 # Show help
 python src/dedup.py -h
 ```
 
 **Options:**
 - `-r`, `--recursive`: Scan directory tree recursively
+- `-d`, `--delete`: Remove `_duplicates` directories and their contents
 - `-h`, `--help`: Show help message
 - `target_dir`: Directory to scan (defaults to current directory)
 
 **Behavior:**
+
+*Scan mode (default):*
 - Creates a `_duplicates` directory in each scanned directory
 - Moves duplicate files (by content hash) to `_duplicates`
 - Keeps the first occurrence of each file, moves subsequent duplicates
@@ -58,9 +67,15 @@ python src/dedup.py -h
 - Excludes `_duplicates` directories from scanning in recursive mode
 - Only processes common photo/video formats: JPG, PNG, GIF, BMP, TIFF, WEBP, HEIC, RAW, MP4, MOV, AVI, MKV, WMV, etc.
 
+*Delete mode (`-d` switch):*
+- Removes `_duplicates` directories and all their contents
+- Without `-r`: Only removes `_duplicates` at the top level of target directory
+- With `-r`: Recursively removes all `_duplicates` directories throughout the tree
+- Reports the total number of files deleted
+
 **Examples:**
 ```bash
-# Scan current directory
+# Scan current directory for duplicates
 python src/dedup.py
 
 # Scan specific directory
@@ -68,6 +83,15 @@ python src/dedup.py /Users/username/Pictures
 
 # Scan entire directory tree recursively
 python src/dedup.py -r /Users/username/Pictures
+
+# Remove _duplicates at top level only
+python src/dedup.py -d /Users/username/Pictures
+
+# Remove all _duplicates directories recursively
+python src/dedup.py -r -d /Users/username/Pictures
+
+# Combine: scan recursively from current directory
+python src/dedup.py -r
 ```
 
 ### 2. copy.py - Smart Copy
@@ -163,16 +187,18 @@ python -m pytest tests/ --cov=src
 
 ## Test Coverage
 
-The test suite includes 40+ test cases covering:
+The test suite includes 50+ test cases covering:
 
 **dedup.py tests:**
 - File hash calculation and consistency
 - Media file detection (various extensions)
 - Duplicate detection in directories
 - Moving duplicates to `_duplicates` directory
+- Removing `_duplicates` directories (single and recursive)
 - Recursive vs non-recursive scanning
 - Exclusion of `_duplicates` directories
-- Edge cases (empty directories, permissions)
+- Edge cases (empty directories, permissions, nested structures)
+- Integration tests for complete workflows
 
 **copy.py tests:**
 - Single directory copy operations
@@ -216,6 +242,28 @@ python src/copy.py -r /source2 /central/photos
 python src/copy.py -r /home/user/Pictures /backup/Pictures
 ```
 
+### Workflow 4: Clean Up _duplicates Directories
+```bash
+# Remove _duplicates from top level only
+python src/dedup.py -d /path/to/photos
+
+# Remove ALL _duplicates directories recursively
+python src/dedup.py -r -d /path/to/photos
+
+# Clean up current directory tree
+python src/dedup.py -r -d
+```
+
+### Workflow 5: Review Then Delete
+```bash
+# First scan to see what duplicates exist
+python src/dedup.py -r /path/to/photos
+
+# Review the _duplicates directories manually
+# Then remove them if satisfied
+python src/dedup.py -r -d /path/to/photos
+```
+
 ## Troubleshooting
 
 **Permission errors:**
@@ -231,6 +279,18 @@ python src/copy.py -r /home/user/Pictures /backup/Pictures
 **File conflicts:**
 - If a file with the same name exists in target, it's skipped (not overwritten)
 - In dedup.py, duplicate files in `_duplicates` are renamed with `_1`, `_2` suffixes if needed
+
+**_duplicates removal:**
+- The `-d` switch permanently deletes files - use with caution
+- Always review `_duplicates` contents before deleting if unsure
+- Consider backing up before using `-r -d` on large directory trees
+
+## Safety Notes
+
+⚠️ **Important:** The `-d` (delete) switch permanently removes files without confirmation. Always:
+1. Review the `_duplicates` directories first
+2. Consider making a backup before bulk deletion
+3. Test on a small directory first if unsure
 
 ## License
 

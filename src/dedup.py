@@ -4,12 +4,14 @@ Duplicate Photo/Video Finder and Mover
 
 This utility scans directories for duplicate files based on content hash (SHA-256)
 and moves duplicates to a _duplicates subdirectory within each scanned directory.
+It can also remove _duplicates directories and their contents.
 
 Usage:
-    python dedup.py [-r] [-h] [target_dir]
+    python dedup.py [-r] [-d] [-h] [target_dir]
 
 Options:
     -r, --recursive    Scan directory tree recursively
+    -d, --delete       Remove _duplicates directories and their contents
     -h, --help         Show this help message
     target_dir         Directory to scan (defaults to current directory)
 
@@ -17,6 +19,8 @@ Examples:
     python dedup.py                    # Scan current directory
     python dedup.py /path/to/photos    # Scan specific directory
     python dedup.py -r /path/to/photos # Scan recursively
+    python dedup.py -d /path/to/photos # Remove _duplicates at top level
+    python dedup.py -r -d /path/to/photos  # Remove all _duplicates recursively
 """
 
 import argparse
@@ -149,6 +153,46 @@ def move_duplicates(hash_to_files: Dict[str, List[Path]], directory: Path) -> in
     return moved_count
 
 
+def remove_duplicates_directory(directory: Path) -> int:
+    """
+    Remove _duplicates directory and all its contents.
+    
+    Args:
+        directory: Directory containing the _duplicates folder
+    
+    Returns:
+        Number of files deleted
+    """
+    duplicates_dir = directory / '_duplicates'
+    
+    if not duplicates_dir.exists():
+        return 0
+    
+    if not duplicates_dir.is_dir():
+        print(f"Warning: {duplicates_dir} exists but is not a directory", file=sys.stderr)
+        return 0
+    
+    # Count files before deletion
+    file_count = 0
+    try:
+        for item in duplicates_dir.rglob('*'):
+            if item.is_file():
+                file_count += 1
+        
+        # Remove the entire _duplicates directory
+        shutil.rmtree(duplicates_dir)
+        print(f"Removed: {duplicates_dir} ({file_count} files)")
+        
+    except PermissionError:
+        print(f"Error: Permission denied removing {duplicates_dir}", file=sys.stderr)
+        return 0
+    except (IOError, OSError) as e:
+        print(f"Error removing {duplicates_dir}: {e}", file=sys.stderr)
+        return 0
+    
+    return file_count
+
+
 def scan_directory(directory: Path, recursive: bool = False) -> int:
     """
     Scan directory for duplicates and move them to _duplicates subdirectory.
@@ -185,16 +229,58 @@ def scan_directory(directory: Path, recursive: bool = False) -> int:
     return total_moved
 
 
+def delete_duplicates_directories(directory: Path, recursive: bool = False) -> int:
+    """
+    Remove _duplicates directories and their contents.
+    
+    Args:
+        directory: Root directory to process
+        recursive: If True, remove _duplicates from all subdirectories
+    
+    Returns:
+        Total number of files deleted
+    """
+    total_deleted = 0
+    
+    if recursive:
+        # Walk directory tree
+        for root, dirs, files in os.walk(directory):
+            root_path = Path(root)
+            
+            # Check if this directory has a _duplicates subdirectory
+            duplicates_dir = root_path / '_duplicates'
+            if duplicates_dir.exists() and duplicates_dir.is_dir():
+                deleted = remove_duplicates_directory(root_path)
+                total_deleted += deleted
+                
+                # Remove from dirs list to prevent walking into it
+                if '_duplicates' in dirs:
+                    dirs.remove('_duplicates')
+    else:
+        # Single directory only - only remove top-level _duplicates
+        total_deleted = remove_duplicates_directory(directory)
+    
+    return total_deleted
+
+
 def main():
     """Main entry point for the dedup utility."""
     parser = argparse.ArgumentParser(
-        description='Find and move duplicate photos/videos to _duplicates directory.',
+        description='Find and move duplicate photos/videos to _duplicates directory, or remove _duplicates directories.',
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Examples:
-  python dedup.py                    Scan current directory
-  python dedup.py /path/to/photos    Scan specific directory
-  python dedup.py -r /path/to/photos Scan recursively
+  python dedup.py                         Scan current directory
+  python dedup.py /path/to/photos         Scan specific directory
+  python dedup.py -r /path/to/photos      Scan recursively
+  python dedup.py -d /path/to/photos      Remove _duplicates at top level
+  python dedup.py -r -d /path/to/photos   Remove all _duplicates recursively
+  python dedup.py -r -d                   Remove _duplicates recursively from current dir
+
+Notes:
+  - Use -d to remove _duplicates directories and their contents
+  - Combine -r and -d to remove all _duplicates directories recursively
+  - Without -r, -d only removes _duplicates at the top level
         """
     )
     
@@ -202,6 +288,12 @@ Examples:
         '-r', '--recursive',
         action='store_true',
         help='Scan directory tree recursively'
+    )
+    
+    parser.add_argument(
+        '-d', '--delete',
+        action='store_true',
+        help='Remove _duplicates directories and their contents'
     )
     
     parser.add_argument(
@@ -223,6 +315,19 @@ Examples:
         print(f"Error: Not a directory: {target_dir}", file=sys.stderr)
         sys.exit(1)
     
+    # Delete mode
+    if args.delete:
+        print(f"Removing _duplicates directories: {target_dir}")
+        print(f"Mode: {'Recursive' if args.recursive else 'Top-level only'}")
+        print("-" * 50)
+        
+        total_deleted = delete_duplicates_directories(target_dir, args.recursive)
+        
+        print("-" * 50)
+        print(f"Complete. Removed {total_deleted} file(s) from _duplicates directorie(s).")
+        return
+    
+    # Scan mode (default)
     print(f"Scanning: {target_dir}")
     print(f"Mode: {'Recursive' if args.recursive else 'Single directory'}")
     print("-" * 50)

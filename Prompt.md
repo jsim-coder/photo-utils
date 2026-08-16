@@ -10,10 +10,11 @@ Write test code for theses utils.
 
 Util 1 - dedup.py 
 This is command line utility that iterates a directory structure and find duplicate photos.  
-    dedup.py [-r]  [-h] [target_dir]
+    dedup.py [-r] [-d] [-h] [target_dir]
 
 Command lines
 -r switch at the command line will iterate the directory tree.  No switch will just do the directory specificied or the current directory if no specification.
+-d deletes the _duplicates directory and its contents.  It works with the -r switch where -d and -r recursed and removes all _duplicates directories.  Without -r the utility will only remove the _duplicates ddirectory found at the top level of the target directory.
 
 
 For each directory create a _duplicates directory and move the duplicates into this directory.  
@@ -25,6 +26,8 @@ This is command line utility that only copies files into the new directory that 
     copy.py [[-r]  [-h]  source_dir target_dir 
 
 The copy.py utility will work on the stated directories and if speficied with the -r switch will iterate to all subdirectories.  If it encounters a _duplicates directory it will ignore this directory.  If the target directory doesn't any source directories, create them copy the unique files.
+
+
 
 
 
