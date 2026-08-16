@@ -2,7 +2,7 @@
 """
 Test suite for copy.py utility
 
-Tests smart copy functionality that skips existing files.
+Tests smart copy functionality with recursive support and _duplicates handling.
 """
 
 import os
@@ -17,7 +17,9 @@ sys.path.insert(0, str(Path(__file__).parent.parent / 'src'))
 
 from copy import (
     get_existing_files,
-    copy_new_files
+    copy_files_in_directory,
+    copy_recursive,
+    copy_smart
 )
 
 
@@ -78,8 +80,8 @@ class TestGetExistingFiles(unittest.TestCase):
         self.assertEqual(len(files), 0)
 
 
-class TestCopyNewFiles(unittest.TestCase):
-    """Test copying new files while skipping existing ones."""
+class TestCopyFilesInDirectory(unittest.TestCase):
+    """Test copying files in a single directory (non-recursive)."""
     
     def setUp(self):
         """Create temporary source and target directories."""
@@ -109,7 +111,7 @@ class TestCopyNewFiles(unittest.TestCase):
     
     def test_copies_new_files(self):
         """Should copy files that don't exist in target."""
-        copied, skipped, failed = copy_new_files(self.source_dir, self.target_dir)
+        copied, skipped, failed = copy_files_in_directory(self.source_dir, self.target_dir)
         
         self.assertEqual(copied, 2)
         self.assertTrue((self.target_dir / 'new_file1.txt').exists())
@@ -117,7 +119,7 @@ class TestCopyNewFiles(unittest.TestCase):
     
     def test_skips_existing_files(self):
         """Should skip files that already exist in target."""
-        copied, skipped, failed = copy_new_files(self.source_dir, self.target_dir)
+        copied, skipped, failed = copy_files_in_directory(self.source_dir, self.target_dir)
         
         self.assertEqual(skipped, 1)
         # Verify the existing file wasn't modified
@@ -128,7 +130,7 @@ class TestCopyNewFiles(unittest.TestCase):
     
     def test_returns_correct_counts(self):
         """Should return accurate counts of copied, skipped, and failed."""
-        copied, skipped, failed = copy_new_files(self.source_dir, self.target_dir)
+        copied, skipped, failed = copy_files_in_directory(self.source_dir, self.target_dir)
         
         self.assertEqual(copied, 2)
         self.assertEqual(skipped, 1)
@@ -142,7 +144,7 @@ class TestCopyNewFiles(unittest.TestCase):
         test_time = time.time() - 86400  # 1 day ago
         os.utime(self.src_file1, (test_time, test_time))
         
-        copy_new_files(self.source_dir, self.target_dir)
+        copy_files_in_directory(self.source_dir, self.target_dir)
         
         # Check that modification time was preserved
         src_mtime = os.path.getmtime(self.src_file1)
@@ -158,42 +160,186 @@ class TestCopyNewFiles(unittest.TestCase):
         src_subdir.mkdir()
         (src_subdir / 'nested.txt').write_text('Nested')
         
-        copied, skipped, failed = copy_new_files(self.source_dir, self.target_dir)
+        copied, skipped, failed = copy_files_in_directory(self.source_dir, self.target_dir)
         
         # Should only copy files, not directories
         self.assertEqual(copied, 3)
         self.assertFalse((self.target_dir / 'subdir').is_dir())
+
+
+class TestCopyRecursive(unittest.TestCase):
+    """Test recursive copy functionality."""
     
-    def test_empty_source(self):
-        """Should handle empty source directory."""
-        empty_source = Path(tempfile.mkdtemp())
-        try:
-            copied, skipped, failed = copy_new_files(empty_source, self.target_dir)
-            
-            self.assertEqual(copied, 0)
-            self.assertEqual(skipped, 0)
-            self.assertEqual(failed, 0)
-        finally:
-            shutil.rmtree(empty_source)
-    
-    def test_creates_target_if_needed(self):
-        """Target directory should exist before copying (caller's responsibility)."""
-        # This test verifies the function doesn't create the target directory
-        # The main() function handles creation, not copy_new_files()
-        new_target = Path(tempfile.mkdtemp()) / 'new_target'
+    def setUp(self):
+        """Create temporary source and target directories with subdirectories."""
+        self.temp_dir = tempfile.mkdtemp()
+        self.source_dir = Path(self.temp_dir) / 'source'
+        self.target_dir = Path(self.temp_dir) / 'target'
         
-        # copy_new_files should fail gracefully if target doesn't exist
-        # (it will try to copy and fail)
-        try:
-            copied, skipped, failed = copy_new_files(self.source_dir, new_target)
-            # If it doesn't raise, check that it reported failures
-            self.assertGreater(failed, 0)
-        except Exception:
-            # Expected behavior - should raise or report failures
-            pass
-        finally:
-            if new_target.parent.exists():
-                shutil.rmtree(new_target.parent)
+        self.source_dir.mkdir()
+        
+        # Create subdirectory structure
+        self.subdir1 = self.source_dir / 'subdir1'
+        self.subdir2 = self.source_dir / 'subdir2'
+        self.subdir1.mkdir()
+        self.subdir2.mkdir()
+        
+        # Create nested subdirectory
+        self.nested_subdir = self.subdir1 / 'nested'
+        self.nested_subdir.mkdir()
+        
+        # Create files at various levels
+        self.root_file = self.source_dir / 'root_file.txt'
+        self.sub1_file = self.subdir1 / 'sub1_file.txt'
+        self.sub2_file = self.subdir2 / 'sub2_file.txt'
+        self.nested_file = self.nested_subdir / 'nested_file.txt'
+        
+        self.root_file.write_text('Root content')
+        self.sub1_file.write_text('Subdir1 content')
+        self.sub2_file.write_text('Subdir2 content')
+        self.nested_file.write_text('Nested content')
+        
+        # Create a _duplicates directory that should be ignored
+        self.dups_dir = self.source_dir / '_duplicates'
+        self.dups_dir.mkdir()
+        self.dup_file = self.dups_dir / 'duplicate.jpg'
+        self.dup_file.write_text('Duplicate content')
+    
+    def tearDown(self):
+        """Clean up temporary files."""
+        shutil.rmtree(self.temp_dir)
+    
+    def test_creates_directory_structure(self):
+        """Should create matching directory structure in target."""
+        copy_recursive(self.source_dir, self.target_dir)
+        
+        self.assertTrue((self.target_dir / 'subdir1').exists())
+        self.assertTrue((self.target_dir / 'subdir2').exists())
+        self.assertTrue((self.target_dir / 'subdir1' / 'nested').exists())
+    
+    def test_copies_all_files(self):
+        """Should copy files from all subdirectories."""
+        copied, skipped, failed = copy_recursive(self.source_dir, self.target_dir)
+        
+        self.assertEqual(copied, 4)
+        self.assertTrue((self.target_dir / 'root_file.txt').exists())
+        self.assertTrue((self.target_dir / 'subdir1' / 'sub1_file.txt').exists())
+        self.assertTrue((self.target_dir / 'subdir2' / 'sub2_file.txt').exists())
+        self.assertTrue((self.target_dir / 'subdir1' / 'nested' / 'nested_file.txt').exists())
+    
+    def test_excludes_duplicates_dir(self):
+        """Should ignore _duplicates directories."""
+        copy_recursive(self.source_dir, self.target_dir)
+        
+        # _duplicates should not be created in target
+        self.assertFalse((self.target_dir / '_duplicates').exists())
+        
+        # The duplicate file should not be copied
+        dup_files = list(self.target_dir.rglob('duplicate.jpg'))
+        self.assertEqual(len(dup_files), 0)
+    
+    def test_skips_existing_files_recursive(self):
+        """Should skip files that already exist in recursive mode."""
+        # Pre-create one file in target
+        target_subdir = self.target_dir / 'subdir1'
+        target_subdir.mkdir(parents=True)
+        existing_file = target_subdir / 'sub1_file.txt'
+        existing_file.write_text('Pre-existing content')
+        
+        copied, skipped, failed = copy_recursive(self.source_dir, self.target_dir)
+        
+        # Should skip the existing file
+        self.assertEqual(skipped, 1)
+        self.assertEqual(copied, 3)
+        
+        # Existing file should be unchanged
+        self.assertEqual(existing_file.read_text(), 'Pre-existing content')
+    
+    def test_returns_correct_counts(self):
+        """Should return accurate counts in recursive mode."""
+        copied, skipped, failed = copy_recursive(self.source_dir, self.target_dir)
+        
+        self.assertEqual(copied, 4)
+        self.assertEqual(skipped, 0)
+        self.assertEqual(failed, 0)
+
+
+class TestCopySmart(unittest.TestCase):
+    """Test the smart copy wrapper function."""
+    
+    def setUp(self):
+        """Create temporary source and target directories."""
+        self.temp_dir = tempfile.mkdtemp()
+        self.source_dir = Path(self.temp_dir) / 'source'
+        self.target_dir = Path(self.temp_dir) / 'target'
+        
+        self.source_dir.mkdir()
+        self.target_dir.mkdir()
+        
+        # Create test files
+        self.file1 = self.source_dir / 'file1.txt'
+        self.file2 = self.source_dir / 'file2.txt'
+        self.file1.write_text('Content 1')
+        self.file2.write_text('Content 2')
+    
+    def tearDown(self):
+        """Clean up temporary files."""
+        shutil.rmtree(self.temp_dir)
+    
+    def test_non_recursive_mode(self):
+        """Should use non-recursive mode when recursive=False."""
+        copied, skipped, failed = copy_smart(self.source_dir, self.target_dir, recursive=False)
+        
+        self.assertEqual(copied, 2)
+    
+    def test_recursive_mode(self):
+        """Should use recursive mode when recursive=True."""
+        copied, skipped, failed = copy_smart(self.source_dir, self.target_dir, recursive=True)
+        
+        self.assertEqual(copied, 2)
+
+
+class TestCopyWithDuplicatesDirectory(unittest.TestCase):
+    """Test handling of _duplicates directories in various scenarios."""
+    
+    def setUp(self):
+        """Create test structure with _duplicates directories."""
+        self.temp_dir = tempfile.mkdtemp()
+        self.source_dir = Path(self.temp_dir) / 'source'
+        self.target_dir = Path(self.temp_dir) / 'target'
+        
+        self.source_dir.mkdir()
+        
+        # Create _duplicates at root level
+        self.root_dups = self.source_dir / '_duplicates'
+        self.root_dups.mkdir()
+        (self.root_dups / 'dup1.jpg').write_text('Duplicate 1')
+        
+        # Create subdirectory with _duplicates
+        self.subdir = self.source_dir / 'photos'
+        self.subdir.mkdir()
+        self.sub_dups = self.subdir / '_duplicates'
+        self.sub_dups.mkdir()
+        (self.sub_dups / 'dup2.jpg').write_text('Duplicate 2')
+        
+        # Create regular files
+        (self.source_dir / 'normal.jpg').write_text('Normal file')
+        (self.subdir / 'normal2.jpg').write_text('Normal file 2')
+    
+    def tearDown(self):
+        """Clean up temporary files."""
+        shutil.rmtree(self.temp_dir)
+    
+    def test_ignores_all_duplicates_dirs(self):
+        """Should ignore _duplicates at all levels."""
+        copied, skipped, failed = copy_recursive(self.source_dir, self.target_dir)
+        
+        # Should only copy normal files
+        self.assertEqual(copied, 2)
+        
+        # No _duplicates directories should exist in target
+        all_dups = list(self.target_dir.rglob('_duplicates'))
+        self.assertEqual(len(all_dups), 0)
 
 
 class TestCopyWithSpecialCharacters(unittest.TestCase):
@@ -217,7 +363,7 @@ class TestCopyWithSpecialCharacters(unittest.TestCase):
         file_with_spaces = self.source_dir / 'photo with spaces.jpg'
         file_with_spaces.write_text('Content')
         
-        copied, skipped, failed = copy_new_files(self.source_dir, self.target_dir)
+        copied, skipped, failed = copy_smart(self.source_dir, self.target_dir, recursive=False)
         
         self.assertEqual(copied, 1)
         self.assertEqual(failed, 0)
@@ -228,11 +374,81 @@ class TestCopyWithSpecialCharacters(unittest.TestCase):
         unicode_file = self.source_dir / '照片_001.jpg'
         unicode_file.write_text('Content')
         
-        copied, skipped, failed = copy_new_files(self.source_dir, self.target_dir)
+        copied, skipped, failed = copy_smart(self.source_dir, self.target_dir, recursive=False)
         
         self.assertEqual(copied, 1)
         self.assertEqual(failed, 0)
         self.assertTrue((self.target_dir / '照片_001.jpg').exists())
+    
+    def test_special_characters_recursive(self):
+        """Should handle special characters in recursive mode."""
+        subdir = self.source_dir / 'subdir'
+        subdir.mkdir()
+        
+        special_file = subdir / 'фото_2024.jpg'
+        special_file.write_text('Content')
+        
+        copied, skipped, failed = copy_smart(self.source_dir, self.target_dir, recursive=True)
+        
+        self.assertEqual(copied, 1)
+        self.assertEqual(failed, 0)
+        self.assertTrue((self.target_dir / 'subdir' / 'фото_2024.jpg').exists())
+
+
+class TestCopyEdgeCases(unittest.TestCase):
+    """Test edge cases and error handling."""
+    
+    def setUp(self):
+        """Create temporary directories."""
+        self.temp_dir = tempfile.mkdtemp()
+        self.source_dir = Path(self.temp_dir) / 'source'
+        self.target_dir = Path(self.temp_dir) / 'target'
+        
+        self.source_dir.mkdir()
+    
+    def tearDown(self):
+        """Clean up temporary files."""
+        shutil.rmtree(self.temp_dir)
+    
+    def test_empty_source_directory(self):
+        """Should handle empty source directory."""
+        self.target_dir.mkdir()
+        copied, skipped, failed = copy_smart(self.source_dir, self.target_dir, recursive=False)
+        
+        self.assertEqual(copied, 0)
+        self.assertEqual(skipped, 0)
+        self.assertEqual(failed, 0)
+    
+    def test_empty_source_recursive(self):
+        """Should handle empty source directory in recursive mode."""
+        self.target_dir.mkdir()
+        copied, skipped, failed = copy_smart(self.source_dir, self.target_dir, recursive=True)
+        
+        self.assertEqual(copied, 0)
+        self.assertEqual(skipped, 0)
+        self.assertEqual(failed, 0)
+    
+    def test_deeply_nested_structure(self):
+        """Should handle deeply nested directory structures."""
+        # Create deep nesting
+        current = self.source_dir
+        depth = 10
+        for i in range(depth):
+            current = current / f'level{i}'
+            current.mkdir()
+            (current / f'file{i}.txt').write_text(f'Content {i}')
+        
+        self.target_dir.mkdir()
+        copied, skipped, failed = copy_smart(self.source_dir, self.target_dir, recursive=True)
+        
+        self.assertEqual(copied, depth)
+        self.assertEqual(failed, 0)
+        
+        # Verify deepest file exists
+        deepest = self.target_dir
+        for i in range(depth):
+            deepest = deepest / f'level{i}'
+        self.assertTrue((deepest / f'file{depth-1}.txt').exists())
 
 
 if __name__ == '__main__':

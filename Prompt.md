@@ -22,9 +22,9 @@ Make sure the _duplicates directory is excluded from scanning when a -r switch i
 
 Util 2 - copy.py 
 This is command line utility that only copies files into the new directory that don't already exist.
-    copy.py [-h]  source_dir target_dir 
+    copy.py [[-r]  [-h]  source_dir target_dir 
 
-The copy.py utility will only work on the stated directories and does no iterate through the subdirectories.
+The copy.py utility will work on the stated directories and if speficied with the -r switch will iterate to all subdirectories.  If it encounters a _duplicates directory it will ignore this directory.  If the target directory doesn't any source directories, create them copy the unique files.
 
 
 
