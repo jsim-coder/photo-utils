@@ -1,0 +1,30 @@
+You are my coding companion
+
+I want you to write some python utilities to manage my photos and videos.
+
+Structure the subdirectories like a coding project. e.g python files in the src directory 
+
+All commandline utils will have a -h swich which will show command line usage help
+
+Write test code for theses utils.
+
+Util 1 - dedup.py 
+This is command line utility that iterates a directory structure and find duplicate photos.  
+    dedup.py [-r]  [-h] [target_dir]
+
+Command lines
+-r switch at the command line will iterate the directory tree.  No switch will just do the directory specificied or the current directory if no specification.
+
+
+For each directory create a _duplicates directory and move the duplicates into this directory.  
+Make sure the _duplicates directory is excluded from scanning when a -r switch is specified.
+
+
+Util 2 - copy.py 
+This is command line utility that only copies files into the new directory that don't already exist.
+    copy.py [-h]  source_dir target_dir 
+
+The copy.py utility will only work on the stated directories and does no iterate through the subdirectories.
+
+
+

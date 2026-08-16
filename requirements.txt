@@ -1,0 +1,5 @@
+# Photo Manager Utilities
+# No external dependencies required - uses Python standard library only
+
+# Optional: for testing
+pytest>=7.0.0
