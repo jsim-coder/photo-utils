@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Test suite for date_prepend.py utility
+Test suite for photo_date_prepend.py utility
 
 Tests date extraction from EXIF and filename manipulation.
 Only tests EXIF-based date extraction (no file modification time fallback).
@@ -18,7 +18,7 @@ from unittest.mock import patch, MagicMock
 # Add src directory to path for imports
 sys.path.insert(0, str(Path(__file__).parent.parent / 'src'))
 
-from date_prepend import (
+from photo_date_prepend import (
     is_media_file,
     get_exif_date,
     extract_existing_date,
@@ -136,7 +136,7 @@ class TestPrependDateToFile(unittest.TestCase):
         """Clean up temporary files."""
         shutil.rmtree(self.temp_dir)
     
-    @patch('date_prepend.get_exif_date')
+    @patch('photo_date_prepend.get_exif_date')
     def test_prepend_date_no_existing(self, mock_get_date):
         """Should prepend date to filename without existing date."""
         mock_get_date.return_value = datetime(2023, 12, 25)
@@ -151,7 +151,7 @@ class TestPrependDateToFile(unittest.TestCase):
         self.assertFalse(test_file.exists())
         self.assertTrue((self.test_dir / '20231225_photo.jpg').exists())
     
-    @patch('date_prepend.get_exif_date')
+    @patch('photo_date_prepend.get_exif_date')
     def test_skip_correct_date(self, mock_get_date):
         """Should skip file with correct existing date."""
         mock_get_date.return_value = datetime(2023, 12, 25)
@@ -166,7 +166,7 @@ class TestPrependDateToFile(unittest.TestCase):
         self.assertIn('Skipped', message)
         self.assertTrue(test_file.exists())
     
-    @patch('date_prepend.get_exif_date')
+    @patch('photo_date_prepend.get_exif_date')
     def test_replace_incorrect_date(self, mock_get_date):
         """Should replace incorrect existing date."""
         mock_get_date.return_value = datetime(2023, 12, 25)
@@ -181,7 +181,7 @@ class TestPrependDateToFile(unittest.TestCase):
         self.assertFalse(test_file.exists())
         self.assertTrue((self.test_dir / '20231225_photo.jpg').exists())
     
-    @patch('date_prepend.get_exif_date')
+    @patch('photo_date_prepend.get_exif_date')
     def test_skip_no_exif_date(self, mock_get_date):
         """Should skip file without EXIF date information."""
         mock_get_date.return_value = None
@@ -197,7 +197,7 @@ class TestPrependDateToFile(unittest.TestCase):
         self.assertIn('no EXIF date', message)
         self.assertTrue(test_file.exists())
     
-    @patch('date_prepend.get_exif_date')
+    @patch('photo_date_prepend.get_exif_date')
     def test_dry_run(self, mock_get_date):
         """Should not rename in dry run mode."""
         mock_get_date.return_value = datetime(2023, 12, 25)
@@ -238,7 +238,7 @@ class TestProcessDirectory(unittest.TestCase):
         """Clean up temporary files."""
         shutil.rmtree(self.temp_dir)
     
-    @patch('date_prepend.get_exif_date')
+    @patch('photo_date_prepend.get_exif_date')
     def test_non_recursive(self, mock_get_date):
         """Should only process files in top directory (non-recursive)."""
         mock_get_date.return_value = datetime(2023, 12, 25)
@@ -250,7 +250,7 @@ class TestProcessDirectory(unittest.TestCase):
         # Subdir file should remain unchanged
         self.assertTrue(self.file3.exists())
     
-    @patch('date_prepend.get_exif_date')
+    @patch('photo_date_prepend.get_exif_date')
     def test_recursive(self, mock_get_date):
         """Should process files in all subdirectories."""
         mock_get_date.return_value = datetime(2023, 12, 25)
@@ -260,7 +260,7 @@ class TestProcessDirectory(unittest.TestCase):
         # Should process all 3 files
         self.assertEqual(renamed, 3)
     
-    @patch('date_prepend.get_exif_date')
+    @patch('photo_date_prepend.get_exif_date')
     def test_skip_non_media(self, mock_get_date):
         """Should skip non-media files."""
         mock_get_date.return_value = datetime(2023, 12, 25)
@@ -276,7 +276,7 @@ class TestProcessDirectory(unittest.TestCase):
         # Text file should remain unchanged
         self.assertTrue(txt_file.exists())
     
-    @patch('date_prepend.get_exif_date')
+    @patch('photo_date_prepend.get_exif_date')
     def test_count_skipped_no_exif(self, mock_get_date):
         """Should count files without EXIF as skipped."""
         mock_get_date.return_value = None
@@ -314,7 +314,7 @@ class TestEdgeCases(unittest.TestCase):
         """Clean up temporary files."""
         shutil.rmtree(self.temp_dir)
     
-    @patch('date_prepend.get_exif_date')
+    @patch('photo_date_prepend.get_exif_date')
     def test_target_exists(self, mock_get_date):
         """Should skip if target filename already exists."""
         mock_get_date.return_value = datetime(2023, 12, 25)
@@ -335,7 +335,7 @@ class TestEdgeCases(unittest.TestCase):
         self.assertFalse(success2)
         self.assertIn('target exists', message)
     
-    @patch('date_prepend.get_exif_date')
+    @patch('photo_date_prepend.get_exif_date')
     def test_complex_filename(self, mock_get_date):
         """Should handle complex filenames with multiple underscores."""
         mock_get_date.return_value = datetime(2023, 12, 25)
@@ -352,7 +352,7 @@ class TestEdgeCases(unittest.TestCase):
         expected = self.test_dir / '20231225_IMG_2023_12_25_vacation_photo.jpg'
         self.assertTrue(expected.exists())
     
-    @patch('date_prepend.get_exif_date')
+    @patch('photo_date_prepend.get_exif_date')
     def test_special_characters_filename(self, mock_get_date):
         """Should handle filenames with special characters."""
         mock_get_date.return_value = datetime(2023, 12, 25)
@@ -368,7 +368,7 @@ class TestEdgeCases(unittest.TestCase):
         expected = self.test_dir / '20231225_photo (1).jpg'
         self.assertTrue(expected.exists())
     
-    @patch('date_prepend.get_exif_date')
+    @patch('photo_date_prepend.get_exif_date')
     def test_mixed_files_with_and_without_exif(self, mock_get_date):
         """Should process files with EXIF and skip those without."""
         # Create files

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Test suite for dedup.py utility
+Test suite for photo_dedup.py utility
 
 Tests duplicate detection, moving, and _duplicates directory removal functionality.
 """
@@ -15,7 +15,7 @@ from pathlib import Path
 # Add src directory to path for imports
 sys.path.insert(0, str(Path(__file__).parent.parent / 'src'))
 
-from dedup import (
+from photo_dedup import (
     calculate_file_hash,
     is_media_file,
     find_duplicates_in_directory,
