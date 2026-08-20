@@ -15,13 +15,12 @@ from pathlib import Path
 # Add src directory to path for imports
 sys.path.insert(0, str(Path(__file__).parent.parent / 'src'))
 
-from copy import (
+from photo_copy import (
     get_existing_files,
     copy_files_in_directory,
     copy_recursive,
     copy_smart
 )
-
 
 class TestGetExistingFiles(unittest.TestCase):
     """Test getting existing files from directory."""

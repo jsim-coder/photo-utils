@@ -7,7 +7,7 @@ and moves duplicates to a _duplicates subdirectory within each scanned directory
 It can also remove _duplicates directories and their contents.
 
 Usage:
-    python dedup.py [-r] [-d] [-h] [target_dir]
+    python photo_dedup.py [-r] [-d] [-h] [target_dir]
 
 Options:
     -r, --recursive    Scan directory tree recursively
@@ -16,11 +16,11 @@ Options:
     target_dir         Directory to scan (defaults to current directory)
 
 Examples:
-    python dedup.py                    # Scan current directory
-    python dedup.py /path/to/photos    # Scan specific directory
-    python dedup.py -r /path/to/photos # Scan recursively
-    python dedup.py -d /path/to/photos # Remove _duplicates at top level
-    python dedup.py -r -d /path/to/photos  # Remove all _duplicates recursively
+    python photo_dedup.py                    # Scan current directory
+    python photo_dedup.py /path/to/photos    # Scan specific directory
+    python photo_dedup.py -r /path/to/photos # Scan recursively
+    python photo_dedup.py -d /path/to/photos # Remove _duplicates at top level
+    python photo_dedup.py -r -d /path/to/photos  # Remove all _duplicates recursively
 """
 
 import argparse
@@ -264,18 +264,18 @@ def delete_duplicates_directories(directory: Path, recursive: bool = False) -> i
 
 
 def main():
-    """Main entry point for the dedup utility."""
+    """Main entry point for the photo_dedup utility."""
     parser = argparse.ArgumentParser(
         description='Find and move duplicate photos/videos to _duplicates directory, or remove _duplicates directories.',
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Examples:
-  python dedup.py                         Scan current directory
-  python dedup.py /path/to/photos         Scan specific directory
-  python dedup.py -r /path/to/photos      Scan recursively
-  python dedup.py -d /path/to/photos      Remove _duplicates at top level
-  python dedup.py -r -d /path/to/photos   Remove all _duplicates recursively
-  python dedup.py -r -d                   Remove _duplicates recursively from current dir
+  python photo_dedup.py                         Scan current directory
+  python photo_dedup.py /path/to/photos         Scan specific directory
+  python photo_dedup.py -r /path/to/photos      Scan recursively
+  python photo_dedup.py -d /path/to/photos      Remove _duplicates at top level
+  python photo_dedup.py -r -d /path/to/photos   Remove all _duplicates recursively
+  python photo_dedup.py -r -d                   Remove _duplicates recursively from current dir
 
 Notes:
   - Use -d to remove _duplicates directories and their contents

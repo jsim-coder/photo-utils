@@ -3,11 +3,11 @@
 Smart Copy Utility
 
 This utility copies files from a source directory to a target directory,
-skipping files that already exist in the target directory. Supports both
+skipping files that already exist in the target. Supports both
 single-directory and recursive modes.
 
 Usage:
-    python copy.py [-r] [-h] source_dir target_dir
+    python photo_copy.py [-r] [-h] source_dir target_dir
 
 Options:
     -r, --recursive    Copy files recursively through subdirectories
@@ -16,8 +16,8 @@ Options:
     target_dir         Target directory path
 
 Examples:
-    python copy.py /path/to/source /path/to/target        # Single directory
-    python copy.py -r /path/to/source /path/to/target     # Recursive copy
+    python photo_copy.py /path/to/source /path/to/target        # Single directory
+    python photo_copy.py -r /path/to/source /path/to/target     # Recursive copy
 """
 
 import argparse
@@ -180,14 +180,14 @@ def copy_smart(source_dir: Path, target_dir: Path, recursive: bool = False) -> T
 
 
 def main():
-    """Main entry point for the copy utility."""
+    """Main entry point for the photo_copy utility."""
     parser = argparse.ArgumentParser(
         description='Copy files from source to target directory, skipping existing files.',
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Examples:
-  python copy.py /path/to/source /path/to/target        # Single directory
-  python copy.py -r /path/to/source /path/to/target     # Recursive copy
+  python photo_copy.py /path/to/source /path/to/target        # Single directory
+  python photo_copy.py -r /path/to/source /path/to/target     # Recursive copy
 
 Notes:
   - Only copies files that don't already exist in target

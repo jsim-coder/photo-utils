@@ -8,7 +8,7 @@ All commandline utils will have a -h swich which will show command line usage he
 
 Write test code for theses utils.
 
-Util 1 - dedup.py 
+Util 1 - photo_dedup.py 
 This is command line utility that iterates a directory structure and find duplicate photos.  
     dedup.py [-r] [-d] [-h] [target_dir]
 
@@ -21,13 +21,22 @@ For each directory create a _duplicates directory and move the duplicates into t
 Make sure the _duplicates directory is excluded from scanning when a -r switch is specified.
 
 
-Util 2 - copy.py 
+Util 2 - photo_copy.py 
 This is command line utility that only copies files into the new directory that don't already exist.
-    copy.py [[-r]  [-h]  source_dir target_dir 
+    copy.py [-r]  [-h]  source_dir target_dir 
 
 The copy.py utility will work on the stated directories and if speficied with the -r switch will iterate to all subdirectories.  If it encounters a _duplicates directory it will ignore this directory.  If the target directory doesn't any source directories, create them copy the unique files.
 
 
+
+Util 3 - photo_date_prepend.py 
+This is command line utility that prepends the date the photo was taken
+    copy.py [-r]  [-h] [target_dir]
+
+The date_prepend.py utility will work on the stated directories and if speficied with the -r switch will iterate to all subdirectories.  It reads the date taken from the image properties and prepends the file name with the date yyyymmdd_
+If the image does not have data properties - skip the file and don't change the name
+If the image already has a date in the following format yyyymmdd and it matches the image date - skip the file and don't change the name
+if the image already has a date in the following format yyyymmdd and it matches the image date - prepend the file name with the date yyyymmdd_
 
 
 

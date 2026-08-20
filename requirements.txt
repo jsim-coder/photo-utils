@@ -1,5 +1,11 @@
 # Photo Manager Utilities
-# No external dependencies required - uses Python standard library only
+# Core dependencies
+
+# Required for date_prepend.py (EXIF metadata reading)
+Pillow>=9.0.0
+
+# Optional: Alternative EXIF library
+# exifread>=3.0.0
 
 # Optional: for testing
 pytest>=7.0.0
