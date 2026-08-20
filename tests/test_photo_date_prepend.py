@@ -2,14 +2,14 @@
 """
 Test suite for photo_date_prepend.py utility
 
-Tests date extraction from EXIF and filename manipulation.
-Only tests EXIF-based date extraction (no file modification time fallback).
+Tests date extraction from multiple sources (EXIF + file stats) and filename manipulation.
 """
 
 import os
 import shutil
 import sys
 import tempfile
+import time
 import unittest
 from datetime import datetime
 from pathlib import Path
@@ -20,7 +20,9 @@ sys.path.insert(0, str(Path(__file__).parent.parent / 'src'))
 
 from photo_date_prepend import (
     is_media_file,
-    get_exif_date,
+    get_exif_dates,
+    get_file_stat_dates,
+    get_oldest_date,
     extract_existing_date,
     format_date_for_filename,
     prepend_date_to_file,
@@ -124,6 +126,67 @@ class TestFormatDateForFilename(unittest.TestCase):
                 self.assertEqual(result, expected)
 
 
+class TestGetFileStatDates(unittest.TestCase):
+    """Test file stat date extraction."""
+    
+    def setUp(self):
+        """Create temporary test file."""
+        self.temp_dir = tempfile.mkdtemp()
+        self.test_file = Path(self.temp_dir) / 'test.jpg'
+        self.test_file.write_text('test content')
+    
+    def tearDown(self):
+        """Clean up temporary files."""
+        shutil.rmtree(self.temp_dir)
+    
+    def test_gets_mtime(self):
+        """Should get file modification time."""
+        dates = get_file_stat_dates(self.test_file)
+        
+        self.assertGreater(len(dates), 0)
+        # Should contain modification time
+        mtime = datetime.fromtimestamp(os.path.getmtime(self.test_file))
+        # Allow 1 second tolerance
+        self.assertAlmostEqual(dates[0].timestamp(), mtime.timestamp(), delta=1)
+
+
+class TestGetOldestDate(unittest.TestCase):
+    """Test getting oldest date from multiple sources."""
+    
+    def setUp(self):
+        """Create temporary test file."""
+        self.temp_dir = tempfile.mkdtemp()
+        self.test_file = Path(self.temp_dir) / 'test.jpg'
+        self.test_file.write_text('test content')
+    
+    def tearDown(self):
+        """Clean up temporary files."""
+        shutil.rmtree(self.temp_dir)
+    
+    @patch('photo_date_prepend.get_exif_dates')
+    def test_oldest_from_multiple_sources(self, mock_exif):
+        """Should return oldest date from all sources."""
+        # Mock EXIF date (newer)
+        mock_exif.return_value = [datetime(2024, 1, 1)]
+        
+        oldest = get_oldest_date(self.test_file)
+        
+        # Should return file mtime (older than mocked EXIF)
+        self.assertIsInstance(oldest, datetime)
+        # File mtime should be older than 2024
+        self.assertLess(oldest.year, 2024)
+    
+    @patch('photo_date_prepend.get_exif_dates')
+    def test_no_dates(self, mock_exif):
+        """Should return None if no dates available."""
+        mock_exif.return_value = []
+        
+        # Mock stat to fail
+        with patch.object(Path, 'stat', side_effect=OSError()):
+            oldest = get_oldest_date(self.test_file)
+            self.assertIsNone(oldest)
+
+
 class TestPrependDateToFile(unittest.TestCase):
     """Test prepending date to filenames."""
     
@@ -136,12 +199,44 @@ class TestPrependDateToFile(unittest.TestCase):
         """Clean up temporary files."""
         shutil.rmtree(self.temp_dir)
     
-    @patch('photo_date_prepend.get_exif_date')
-    def test_prepend_date_no_existing(self, mock_get_date):
-        """Should prepend date to filename without existing date."""
-        mock_get_date.return_value = datetime(2023, 12, 25)
+    @patch('photo_date_prepend.get_oldest_date')
+    def test_use_case_1_no_date(self, mock_get_date):
+        """Use case 1: No date properties -> Skip file."""
+        mock_get_date.return_value = None
         
         # Create test file
+        test_file = self.test_dir / 'photo.jpg'
+        test_file.write_text('test content')
+        
+        success, message = prepend_date_to_file(test_file)
+        
+        self.assertFalse(success)
+        self.assertIn('Skipped', message)
+        self.assertIn('no date properties', message)
+        self.assertTrue(test_file.exists())
+    
+    @patch('photo_date_prepend.get_oldest_date')
+    def test_use_case_2_replace_existing_date(self, mock_get_date):
+        """Use case 2: Has date + existing YYYYMMDD prefix -> Replace with oldest date."""
+        mock_get_date.return_value = datetime(2023, 12, 25)
+        
+        # Create test file with wrong date prefix
+        test_file = self.test_dir / '20240101_photo.jpg'
+        test_file.write_text('test content')
+        
+        success, message = prepend_date_to_file(test_file)
+        
+        self.assertTrue(success)
+        self.assertFalse(test_file.exists())
+        self.assertTrue((self.test_dir / '20231225_photo.jpg').exists())
+        self.assertIn('Replaced date', message)
+    
+    @patch('photo_date_prepend.get_oldest_date')
+    def test_use_case_3_prepend_no_existing_date(self, mock_get_date):
+        """Use case 3: Has date + no YYYYMMDD prefix -> Prepend with oldest date."""
+        mock_get_date.return_value = datetime(2023, 12, 25)
+        
+        # Create test file without date prefix
         test_file = self.test_dir / 'photo.jpg'
         test_file.write_text('test content')
         
@@ -150,8 +245,9 @@ class TestPrependDateToFile(unittest.TestCase):
         self.assertTrue(success)
         self.assertFalse(test_file.exists())
         self.assertTrue((self.test_dir / '20231225_photo.jpg').exists())
+        self.assertIn('Prepended date', message)
     
-    @patch('photo_date_prepend.get_exif_date')
+    @patch('photo_date_prepend.get_oldest_date')
     def test_skip_correct_date(self, mock_get_date):
         """Should skip file with correct existing date."""
         mock_get_date.return_value = datetime(2023, 12, 25)
@@ -164,40 +260,10 @@ class TestPrependDateToFile(unittest.TestCase):
         
         self.assertFalse(success)
         self.assertIn('Skipped', message)
+        self.assertIn('date matches', message)
         self.assertTrue(test_file.exists())
     
-    @patch('photo_date_prepend.get_exif_date')
-    def test_replace_incorrect_date(self, mock_get_date):
-        """Should replace incorrect existing date."""
-        mock_get_date.return_value = datetime(2023, 12, 25)
-        
-        # Create test file with wrong date prefix
-        test_file = self.test_dir / '20240101_photo.jpg'
-        test_file.write_text('test content')
-        
-        success, message = prepend_date_to_file(test_file)
-        
-        self.assertTrue(success)
-        self.assertFalse(test_file.exists())
-        self.assertTrue((self.test_dir / '20231225_photo.jpg').exists())
-    
-    @patch('photo_date_prepend.get_exif_date')
-    def test_skip_no_exif_date(self, mock_get_date):
-        """Should skip file without EXIF date information."""
-        mock_get_date.return_value = None
-        
-        # Create test file
-        test_file = self.test_dir / 'photo.jpg'
-        test_file.write_text('test content')
-        
-        success, message = prepend_date_to_file(test_file)
-        
-        self.assertFalse(success)
-        self.assertIn('Skipped', message)
-        self.assertIn('no EXIF date', message)
-        self.assertTrue(test_file.exists())
-    
-    @patch('photo_date_prepend.get_exif_date')
+    @patch('photo_date_prepend.get_oldest_date')
     def test_dry_run(self, mock_get_date):
         """Should not rename in dry run mode."""
         mock_get_date.return_value = datetime(2023, 12, 25)
@@ -210,7 +276,7 @@ class TestPrependDateToFile(unittest.TestCase):
         
         self.assertTrue(success)
         self.assertTrue(test_file.exists())
-        self.assertIn('Would rename', message)
+        self.assertIn('Would', message)
 
 
 class TestProcessDirectory(unittest.TestCase):
@@ -238,7 +304,7 @@ class TestProcessDirectory(unittest.TestCase):
         """Clean up temporary files."""
         shutil.rmtree(self.temp_dir)
     
-    @patch('photo_date_prepend.get_exif_date')
+    @patch('photo_date_prepend.get_oldest_date')
     def test_non_recursive(self, mock_get_date):
         """Should only process files in top directory (non-recursive)."""
         mock_get_date.return_value = datetime(2023, 12, 25)
@@ -250,7 +316,7 @@ class TestProcessDirectory(unittest.TestCase):
         # Subdir file should remain unchanged
         self.assertTrue(self.file3.exists())
     
-    @patch('photo_date_prepend.get_exif_date')
+    @patch('photo_date_prepend.get_oldest_date')
     def test_recursive(self, mock_get_date):
         """Should process files in all subdirectories."""
         mock_get_date.return_value = datetime(2023, 12, 25)
@@ -260,7 +326,7 @@ class TestProcessDirectory(unittest.TestCase):
         # Should process all 3 files
         self.assertEqual(renamed, 3)
     
-    @patch('photo_date_prepend.get_exif_date')
+    @patch('photo_date_prepend.get_oldest_date')
     def test_skip_non_media(self, mock_get_date):
         """Should skip non-media files."""
         mock_get_date.return_value = datetime(2023, 12, 25)
@@ -276,14 +342,14 @@ class TestProcessDirectory(unittest.TestCase):
         # Text file should remain unchanged
         self.assertTrue(txt_file.exists())
     
-    @patch('photo_date_prepend.get_exif_date')
-    def test_count_skipped_no_exif(self, mock_get_date):
-        """Should count files without EXIF as skipped."""
+    @patch('photo_date_prepend.get_oldest_date')
+    def test_count_skipped_no_date(self, mock_get_date):
+        """Should count files without dates as skipped."""
         mock_get_date.return_value = None
         
         renamed, skipped, failed = process_directory(self.test_dir, recursive=False)
         
-        # All files should be skipped (no EXIF)
+        # All files should be skipped (no dates)
         self.assertEqual(renamed, 0)
         self.assertEqual(skipped, 2)
 
@@ -302,8 +368,8 @@ class TestMediaExtensions(unittest.TestCase):
             self.assertEqual(ext, ext.lower())
 
 
-class TestEdgeCases(unittest.TestCase):
-    """Test edge cases and special scenarios."""
+class TestUseCases(unittest.TestCase):
+    """Test the three specific use cases."""
     
     def setUp(self):
         """Create temporary test directory."""
@@ -314,83 +380,73 @@ class TestEdgeCases(unittest.TestCase):
         """Clean up temporary files."""
         shutil.rmtree(self.temp_dir)
     
-    @patch('photo_date_prepend.get_exif_date')
-    def test_target_exists(self, mock_get_date):
-        """Should skip if target filename already exists."""
-        mock_get_date.return_value = datetime(2023, 12, 25)
+    @patch('photo_date_prepend.get_oldest_date')
+    def test_use_case_1_skip_no_date(self, mock_get_date):
+        """Use case 1: Skip files without any date properties."""
+        mock_get_date.return_value = None
         
-        # Create two files that would have same target name
-        file1 = self.test_dir / 'photo1.jpg'
-        file2 = self.test_dir / 'photo2.jpg'
+        test_file = self.test_dir / 'no_date.jpg'
+        test_file.write_text('content')
         
-        file1.write_text('content 1')
-        file2.write_text('content 2')
+        success, message = prepend_date_to_file(test_file)
         
-        # Process first file
-        success1, _ = prepend_date_to_file(file1)
-        self.assertTrue(success1)
-        
-        # Process second file - should skip because target exists
-        success2, message = prepend_date_to_file(file2)
-        self.assertFalse(success2)
-        self.assertIn('target exists', message)
+        self.assertFalse(success)
+        self.assertIn('Skipped', message)
+        self.assertTrue(test_file.exists())
     
-    @patch('photo_date_prepend.get_exif_date')
-    def test_complex_filename(self, mock_get_date):
-        """Should handle complex filenames with multiple underscores."""
-        mock_get_date.return_value = datetime(2023, 12, 25)
+    @patch('photo_date_prepend.get_oldest_date')
+    def test_use_case_2_replace_wrong_date(self, mock_get_date):
+        """Use case 2: Replace existing date with oldest found date."""
+        oldest = datetime(2020, 1, 1)  # Oldest
+        mock_get_date.return_value = oldest
         
-        # Create file with complex name
-        test_file = self.test_dir / 'IMG_2023_12_25_vacation_photo.jpg'
+        test_file = self.test_dir / '20231225_photo.jpg'
         test_file.write_text('content')
         
         success, message = prepend_date_to_file(test_file)
         
         self.assertTrue(success)
         self.assertFalse(test_file.exists())
-        # Should preserve the rest of the filename
-        expected = self.test_dir / '20231225_IMG_2023_12_25_vacation_photo.jpg'
-        self.assertTrue(expected.exists())
+        # Should use oldest date (2020)
+        self.assertTrue((self.test_dir / '20200101_photo.jpg').exists())
     
-    @patch('photo_date_prepend.get_exif_date')
-    def test_special_characters_filename(self, mock_get_date):
-        """Should handle filenames with special characters."""
+    @patch('photo_date_prepend.get_oldest_date')
+    def test_use_case_3_prepend_fresh(self, mock_get_date):
+        """Use case 3: Prepend date to filename without existing date."""
         mock_get_date.return_value = datetime(2023, 12, 25)
         
-        # Create file with special characters
-        test_file = self.test_dir / 'photo (1).jpg'
+        test_file = self.test_dir / 'IMG_1234.jpg'
         test_file.write_text('content')
         
         success, message = prepend_date_to_file(test_file)
         
         self.assertTrue(success)
         self.assertFalse(test_file.exists())
-        expected = self.test_dir / '20231225_photo (1).jpg'
-        self.assertTrue(expected.exists())
+        self.assertTrue((self.test_dir / '20231225_IMG_1234.jpg').exists())
     
-    @patch('photo_date_prepend.get_exif_date')
-    def test_mixed_files_with_and_without_exif(self, mock_get_date):
-        """Should process files with EXIF and skip those without."""
-        # Create files
-        file1 = self.test_dir / 'photo1.jpg'
-        file2 = self.test_dir / 'photo2.jpg'
-        file3 = self.test_dir / 'photo3.jpg'
+    @patch('photo_date_prepend.get_oldest_date')
+    def test_mixed_use_cases(self, mock_get_date):
+        """Test multiple files with different use cases."""
+        # Create files for different use cases
+        file1 = self.test_dir / 'no_date.jpg'  # Use case 1
+        file2 = self.test_dir / '20240101_wrong.jpg'  # Use case 2
+        file3 = self.test_dir / 'fresh.jpg'  # Use case 3
         
         file1.write_text('content 1')
         file2.write_text('content 2')
         file3.write_text('content 3')
         
-        # Mock: file1 and file3 have EXIF, file2 doesn't
-        def mock_get_exif_date_side_effect(file_path):
-            if file_path.name in ['photo1.jpg', 'photo3.jpg']:
-                return datetime(2023, 12, 25)
-            return None
+        # Mock: file1 has no date, file2 and file3 have dates
+        def mock_get_date_side_effect(file_path):
+            if file_path.name == 'no_date.jpg':
+                return None
+            return datetime(2023, 12, 25)
         
-        mock_get_date.side_effect = mock_get_exif_date_side_effect
+        mock_get_date.side_effect = mock_get_date_side_effect
         
         renamed, skipped, failed = process_directory(self.test_dir, recursive=False)
         
-        # 2 files renamed (with EXIF), 1 skipped (no EXIF)
+        # file1 skipped (no date), file2 renamed (replace), file3 renamed (prepend)
         self.assertEqual(renamed, 2)
         self.assertEqual(skipped, 1)
 

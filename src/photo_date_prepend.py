@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
-Date Prepend Utility
+Photo Date Prepend Utility
 
-This utility prepends the date taken (from EXIF metadata) to photo/video filenames.
-It recursively processes directories and intelligently handles existing date prefixes.
-Only uses dates from image metadata - no fallback to file modification time.
+This utility prepends the oldest available date (from EXIF metadata or file properties)
+to photo/video filenames. It recursively processes directories and intelligently handles
+existing date prefixes.
 
 Usage:
     python photo_date_prepend.py [-r] [-h] [target_dir]
@@ -26,7 +26,7 @@ import re
 import sys
 from datetime import datetime
 from pathlib import Path
-from typing import Optional, Tuple
+from typing import Optional, Tuple, List
 
 # Try to import PIL for EXIF reading
 try:
@@ -69,20 +69,20 @@ def is_media_file(file_path: Path) -> bool:
     return file_path.suffix.lower() in MEDIA_EXTENSIONS
 
 
-def get_exif_date(file_path: Path) -> Optional[datetime]:
+def get_exif_dates(file_path: Path) -> List[datetime]:
     """
-    Extract date taken from image EXIF metadata.
-    Only returns date if found in image properties - no fallbacks.
+    Extract all available dates from image EXIF metadata.
     
     Args:
         file_path: Path to the image file
     
     Returns:
-        datetime object if date found in EXIF, None otherwise
+        List of datetime objects found in EXIF (may be empty)
     """
+    dates = []
+    
     if not PIL_AVAILABLE and not EXIFREAD_AVAILABLE:
-        print(f"Warning: No EXIF library available. Install Pillow or exifread.", file=sys.stderr)
-        return None
+        return dates
     
     try:
         # Try PIL first
@@ -90,42 +90,107 @@ def get_exif_date(file_path: Path) -> Optional[datetime]:
             with Image.open(file_path) as img:
                 exif_data = img._getexif()
                 if exif_data:
-                    # Tag 306 is DateTime, 37520 is DateTimeOriginal, 34665 is ExifOffset
+                    # Check multiple EXIF date tags
+                    # 306 = DateTime, 37520 = DateTimeOriginal, 37521 = DateTimeDigitized
+                    date_tags = [306, 37520, 37521]
+                    
                     for tag_id, value in exif_data.items():
-                        tag = GPSTAGS.get(tag_id, tag_id)
-                        if tag in [306, 37520, 34665]:  # DateTime, DateTimeOriginal, ExifOffset
+                        if tag_id in date_tags:
                             try:
                                 # EXIF date format: "YYYY:MM:DD HH:MM:SS"
                                 date_str = str(value)
                                 if len(date_str) >= 10:
-                                    # Handle both "YYYY:MM:DD" and "YYYY:MM:DD HH:MM:SS"
                                     date_part = date_str[:10].replace(':', '-')
                                     time_part = date_str[11:19] if len(date_str) > 10 else "00:00:00"
                                     dt = datetime.strptime(f"{date_part} {time_part}", "%Y-%m-%d %H:%M:%S")
-                                    return dt
+                                    if dt not in dates:
+                                        dates.append(dt)
                             except (ValueError, TypeError):
                                 continue
         
         # Try exifread as alternative
-        if EXIFREAD_AVAILABLE:
+        if EXIFREAD_AVAILABLE and not dates:
             try:
                 exif = exifread.ExifRead(str(file_path))
-                # Try DateTimeOriginal first, then DateTime
-                for tag in ['EXIF DateTimeOriginal', 'EXIF DateTime', 'Image DateTime']:
+                # Try multiple date tags
+                for tag in ['EXIF DateTimeOriginal', 'EXIF DateTime', 'EXIF DateTimeDigitized', 'Image DateTime']:
                     if tag in exif:
                         date_str = str(exif[tag])
                         if len(date_str) >= 10:
                             date_part = date_str[:10].replace(':', '-')
                             time_part = date_str[11:19] if len(date_str) > 10 else "00:00:00"
                             dt = datetime.strptime(f"{date_part} {time_part}", "%Y-%m-%d %H:%M:%S")
-                            return dt
+                            if dt not in dates:
+                                dates.append(dt)
             except Exception:
                 pass
         
-        return None
+        return dates
     except Exception as e:
         print(f"Warning: Could not read EXIF from {file_path}: {e}", file=sys.stderr)
-        return None
+        return dates
+
+
+def get_file_stat_dates(file_path: Path) -> List[datetime]:
+    """
+    Get file system dates (created, modified).
+    
+    Args:
+        file_path: Path to the file
+    
+    Returns:
+        List of datetime objects from file stats
+    """
+    dates = []
+    
+    try:
+        stat = file_path.stat()
+        
+        # Get modification time (always available)
+        mtime = datetime.fromtimestamp(stat.st_mtime)
+        dates.append(mtime)
+        
+        # Get creation time (if available and different)
+        try:
+            # Windows: st_ctime is creation time
+            # Unix: st_ctime is last metadata change
+            if os.name == 'nt':  # Windows
+                ctime = datetime.fromtimestamp(stat.st_ctime)
+                if ctime != mtime and ctime not in dates:
+                    dates.append(ctime)
+        except (AttributeError, OSError):
+            pass
+        
+        return dates
+    except (OSError, IOError):
+        return dates
+
+
+def get_oldest_date(file_path: Path) -> Optional[datetime]:
+    """
+    Get the oldest available date from all sources (EXIF + file stats).
+    
+    Args:
+        file_path: Path to the file
+    
+    Returns:
+        Oldest datetime found, or None if no dates available
+    """
+    all_dates = []
+    
+    # Get EXIF dates
+    exif_dates = get_exif_dates(file_path)
+    all_dates.extend(exif_dates)
+    
+    # Get file stat dates
+    stat_dates = get_file_stat_dates(file_path)
+    all_dates.extend(stat_dates)
+    
+    # Return oldest date
+    if all_dates:
+        return min(all_dates)
+    
+    return None
 
 
 def extract_existing_date(filename: str) -> Optional[str]:
@@ -159,8 +224,12 @@ def format_date_for_filename(dt: datetime) -> str:
 
 def prepend_date_to_file(file_path: Path, dry_run: bool = False) -> Tuple[bool, str]:
     """
-    Prepend date to filename if needed.
-    Only uses dates from image EXIF metadata - no fallback to file dates.
+    Prepend oldest available date to filename.
+    
+    Use cases:
+    1. No date properties -> Skip file
+    2. Has date + existing YYYYMMDD prefix -> Replace with oldest date
+    3. Has date + no YYYYMMDD prefix -> Prepend with oldest date
     
     Args:
         file_path: Path to the file
@@ -169,31 +238,33 @@ def prepend_date_to_file(file_path: Path, dry_run: bool = False) -> Tuple[bool, 
     Returns:
         Tuple of (success, message)
     """
-    # Get file date from EXIF only (no fallback)
-    file_date = get_exif_date(file_path)
+    # Get oldest date from all sources
+    oldest_date = get_oldest_date(file_path)
     
-    if not file_date:
-        return False, f"Skipped (no EXIF date): {file_path.name}"
+    if not oldest_date:
+        return False, f"Skipped (no date properties): {file_path.name}"
     
     # Format date for filename
-    date_str = format_date_for_filename(file_date)
+    date_str = format_date_for_filename(oldest_date)
     
     # Check existing filename
     existing_date = extract_existing_date(file_path.name)
     
-    # Determine action
+    # Determine action based on use cases
     if existing_date:
+        # Use case 2: Has date properties + existing date prefix
         if existing_date == date_str:
             # Date matches - skip
             return False, f"Skipped (date matches): {file_path.name}"
         else:
-            # Date exists but doesn't match - prepend new date
-            # Remove existing date prefix first
+            # Date exists but doesn't match - replace with oldest date
             name_without_date = DATE_PATTERN.sub('', file_path.name)
             new_name = f"{date_str}_{name_without_date}"
+            action = f"Replaced date: {existing_date} -> {date_str}"
     else:
-        # No existing date - prepend
+        # Use case 3: Has date properties + no existing date prefix
         new_name = f"{date_str}_{file_path.name}"
+        action = "Prepended date"
     
     # Check if new name already exists
     new_path = file_path.parent / new_name
@@ -204,17 +275,16 @@ def prepend_date_to_file(file_path: Path, dry_run: bool = False) -> Tuple[bool, 
     if not dry_run:
         try:
             file_path.rename(new_path)
-            return True, f"Renamed: {file_path.name} -> {new_name}"
+            return True, f"{action}: {file_path.name} -> {new_name}"
         except (IOError, OSError) as e:
             return False, f"Error renaming {file_path.name}: {e}"
     else:
-        return True, f"Would rename: {file_path.name} -> {new_name}"
+        return True, f"Would {action.lower()}: {file_path.name} -> {new_name}"
 
 
 def process_directory(directory: Path, recursive: bool = False, dry_run: bool = False) -> Tuple[int, int, int]:
     """
     Process files in directory, prepending dates to filenames.
-    Only processes files with valid EXIF dates.
     
     Args:
         directory: Directory to process
@@ -279,26 +349,22 @@ def process_directory(directory: Path, recursive: bool = False, dry_run: bool = 
 
 def check_dependencies():
     """
-    Check if required dependencies are available.
-    
-    Returns:
-        True if dependencies are available, False otherwise
+    Check if optional dependencies are available.
     """
     if not PIL_AVAILABLE and not EXIFREAD_AVAILABLE:
-        print("Error: No EXIF reading library available.", file=sys.stderr)
-        print("Install Pillow or exifread for EXIF support:", file=sys.stderr)
+        print("Warning: No EXIF library available.", file=sys.stderr)
+        print("Install Pillow or exifread for better EXIF support:", file=sys.stderr)
         print("  pip install Pillow", file=sys.stderr)
         print("  or", file=sys.stderr)
         print("  pip install exifread", file=sys.stderr)
-        print("\nThis utility requires EXIF data to prepend dates.", file=sys.stderr)
-        sys.exit(1)
-    return True
+        print("Will use file modification dates only.", file=sys.stderr)
+        print("-" * 50, file=sys.stderr)
 
 
 def main():
     """Main entry point for the photo_date_prepend utility."""
     parser = argparse.ArgumentParser(
-        description='Prepend date taken (from EXIF) to photo/video filenames. Only uses EXIF dates.',
+        description='Prepend oldest available date (EXIF or file) to photo/video filenames.',
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Examples:
@@ -306,16 +372,21 @@ Examples:
   python photo_date_prepend.py /path/to/photos    # Process specific directory
   python photo_date_prepend.py -r /path/to/photos # Process recursively
 
+Use Cases:
+  1. No date properties -> Skip file
+  2. Has date + existing YYYYMMDD prefix -> Replace with oldest date
+  3. Has date + no YYYYMMDD prefix -> Prepend with oldest date
+
 Notes:
-  - Reads date ONLY from EXIF metadata (DateTimeOriginal)
-  - Does NOT use file modification dates
-  - Skips files without EXIF date information
+  - Uses oldest date from: EXIF (DateTimeOriginal, DateTime, DateTimeDigitized)
+    and file properties (created, modified)
+  - Skips files without any date information
   - Skips files already prefixed with correct date
-  - Updates existing date prefix if date differs
+  - Replaces existing date prefix if date differs
   - Format: YYYYMMDD_filename.ext
   
 Requirements:
-  - Pillow or exifread library required
+  - Optional: Pillow or exifread for EXIF support
   - Install: pip install Pillow
         """
     )
@@ -351,7 +422,7 @@ Requirements:
         print(f"Error: Not a directory: {target_dir}", file=sys.stderr)
         sys.exit(1)
     
-    # Check dependencies (will exit if not available)
+    # Check dependencies (warning only, not fatal)
     check_dependencies()
     
     print(f"Processing: {target_dir}")

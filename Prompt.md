@@ -34,9 +34,11 @@ This is command line utility that prepends the date the photo was taken
     copy.py [-r]  [-h] [target_dir]
 
 The date_prepend.py utility will work on the stated directories and if speficied with the -r switch will iterate to all subdirectories.  It reads the date taken from the image properties and prepends the file name with the date yyyymmdd_
-If the image does not have data properties - skip the file and don't change the name
-If the image already has a date in the following format yyyymmdd and it matches the image date - skip the file and don't change the name
-if the image already has a date in the following format yyyymmdd and it matches the image date - prepend the file name with the date yyyymmdd_
+    
+Use cases   
+If the image has no date properties - skip the file and don't change the name
+If the image has date properties such as date taken, create or date modified and already has a "date like" name starting with yyyymmdd - replace this with the oldest file date found in the format yyyymmdd_
+If the image has date properties such as date taken, create or date modified no date "date like" name starting with yyyymmdd - prepend prepend the filename with the oldest file date found in the format yyyymmdd_
 
 
 
